@@ -149,6 +149,34 @@ class ProcessManager:
             return proc.is_running()
         except psutil.NoSuchProcess:
             return False
+    
+    def get_window_handle(self) -> Optional[int]:
+        """Find FF7 window handle by process ID"""
+        if not self.process_id:
+            logger.error("No process ID available")
+            return None
+        
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        hwnd = None
+        
+        def enum_callback(handle, lparam):
+            nonlocal hwnd
+            pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            if pid.value == self.process_id:
+                hwnd = handle
+                return False  # Stop enumeration
+            return True
+        
+        WNDENUMPROC = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        user32.EnumWindows(WNDENUMPROC(enum_callback), 0)
+        
+        if hwnd:
+            logger.info(f"Found FF7 window handle: {hwnd}")
+        else:
+            logger.error(f"Could not find window handle for PID {self.process_id}")
+        
+        return hwnd
         
     def __del__(self):
         self.dettach()

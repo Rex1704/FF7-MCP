@@ -53,6 +53,28 @@ class BattleStateReader:
     def can_input(self) ->bool:
         from core.address import battle
         return self.memory.read_u8(battle.INPUT_STATE) == 2
+    
+    def get_menu_selection_text(self) -> str:
+        """
+        Get current menu selection description text
+
+        Returns:
+            Decoded menu selection text
+        """
+        from utils import FF7TextDecoder
+        from core.address import menu
+
+        decoder = FF7TextDecoder()
+
+        # Read text bytes
+        bytes_data = []
+        for i in range(256):
+            byte = self.memory.read_u8(menu.SELECTION_DESCRIPTION_TEXT_BASE + i)
+            bytes_data.append(byte)
+            if byte == 0xFF:
+                break
+
+        return decoder.decode_safe(bytes_data)
 
 
     def is_battle_active(self) -> bool:
