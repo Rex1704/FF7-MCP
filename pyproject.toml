@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=2.14.5",
     "psutil>=7.2.2",
+    "pydirectinput>=1.0.4",
 ]
 [project.scripts]
 ff7-mcp = "src.__main__:main"

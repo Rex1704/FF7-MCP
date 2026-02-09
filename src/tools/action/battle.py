@@ -1,7 +1,6 @@
 import time
 import logging
 from typing import Optional, Dict, Any
-import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -36,17 +35,23 @@ class BattleAction:
                 selection_description = self.battle_reader.get_menu_selection_text()
                 logger.info(f"Main menu cursor position: {main_cursor_pos}, selection description: {selection_description}")
                 if "attack" in selection_description.lower():
-                    assert self.input.press_key(self.control_scheme.scheme.OK)
+                    assert self.input.PressKey(self.control_scheme.scheme.OK)
+                    # self.input.debug_watch_foreground_poll(timeout=5.0)  # Start watching for foreground window changes
+                    # self.input.debug_watch_win_events(timeout=20.0)  # Start watching for foreground window changes using WinEvents
+                    
+
             else:
                 return {"success": False, "reason": "Main menu is not open, cannot select attack"}
 
-            time.sleep(0.06)
+            time.sleep(0.01)
             logger.info("Selecting target...")
             if self.memory.read_u8(menu.BATTLE_MENU_ID) == 0x00:
                 target_cursor = self.memory.read_u8(target.TARGET_CURSOR)
                 logger.info(f"Attacking {target_cursor} index enemy")
-                assert self.input.press_key(self.control_scheme.scheme.OK)
+                assert self.input.PressKey(self.control_scheme.scheme.OK)
                 return {"success": True, "target": target_cursor}
+            else:
+                return {"success": False, "reason": "Target menu did not open"}
 
         except Exception as e:
             return {"success": False, "reason": f"failed error: {e}"}
