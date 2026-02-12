@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 
+KEYEVENTF_SCANCODE = 0x0008
+KEYEVENTF_EXTENDEDKEY = 0x0001
+KEYEVENTF_KEYUP = 0x0002
+
 # -------------------------------------------------
 # Constants
 # -------------------------------------------------
@@ -18,7 +22,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 # Posted by Gerson José
 # Retrieved 2026-02-09, License - CC BY-SA 4.0
 
-SendInput = ctypes.windll.user32.SendInput
+# SendInput = ctypes.windll.user32.SendInput
 
 PUL = ctypes.POINTER(ctypes.c_ulong)
 class KeyBdInput(ctypes.Structure):
@@ -55,6 +59,14 @@ class Input(ctypes.Structure):
 # KeyboardInput
 # -------------------------------------------------
 class KeyboardInput:
+    EXTENDED_KEYS = {
+        0x4B, 0x4D, 0x48, 0x50,  # arrows
+        0x47, 0x4F, 0x49, 0x51,  # home/end/pg
+        0x52, 0x53,              # insert/delete
+        0x1C,                    # numpad enter
+        0x1D,                    # right ctrl
+        0x38,                    # right alt
+        }
     def __init__(self, window_handle: Optional[int] = None, pm=None):
         self.hwnd = window_handle
         self.pm = pm
@@ -74,7 +86,7 @@ class KeyboardInput:
     def MoveMouse(self, x, y):
         screen_width = user32.GetSystemMetrics(0)
         screen_height = user32.GetSystemMetrics(1)
-        x = 1 + int(x * 65536./screen_width) # <-- monitor 1440x900
+        x = 1 + int(x * 65536./screen_width) 
         y = 1 + int(y * 65536./screen_height)
         extra = ctypes.c_ulong(0)
         ii_ = Input_I()
@@ -96,9 +108,9 @@ class KeyboardInput:
         cmd = Input(ctypes.c_ulong(0), ii_)
         ctypes.windll.user32.SendInput(1, ctypes.pointer(cmd), ctypes.sizeof(cmd))
 
-    def mouse_click(self, handle: int) -> bool:
+    def mouse_click(self) -> bool:
         try:
-            left, top, right, bottom = win32gui.GetWindowRect(handle)
+            left, top, right, bottom = win32gui.GetWindowRect(self.hwnd)
 
             x = (right - left) // 2
             y = (bottom - top) // 2
@@ -120,13 +132,13 @@ class KeyboardInput:
 
             return True
 
-        except Exception:
-            logger.exception("Mouse click failed")
+        except Exception as e:
+            logger.exception(f"Mouse click failed error: {e}")
             return False
 
 
     # -------------------------------------------------
-    # Focus logic (Alt+Tab equivalent)
+    # Focus Window
     # -------------------------------------------------
     def focus_window(self) -> bool:
         if not self.hwnd or not user32.IsWindow(self.hwnd):
@@ -134,22 +146,32 @@ class KeyboardInput:
 
         try:
             fg_hwnd = user32.GetForegroundWindow()
-
-            fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, None)
+            if fg_hwnd == self.hwnd:
+                logger.info("ff7 already in focus")
+                return True
+            fg_pid = ctypes.c_int32()
+            fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, ctypes.byref(fg_pid))
             target_thread = user32.GetWindowThreadProcessId(self.hwnd, None)
+            logger.info(f"ff7thread={target_thread}")
+            logger.info(f"fgthread={fg_thread}, fgpid={fg_pid.value}")
 
             # Attach input queues (CRITICAL)
             if fg_thread != target_thread:
                 user32.AttachThreadInput(fg_thread, target_thread, True)
 
-            user32.ShowWindow(self.hwnd, 9)
-            time.sleep(0.05)
-
+            
             user32.SetForegroundWindow(self.hwnd)
             user32.BringWindowToTop(self.hwnd)
-            user32.SetActiveWindow(self.hwnd)
-
             time.sleep(0.05)
+            user32.ShowWindow(self.hwnd, 5)
+            user32.SetActiveWindow(self.hwnd)
+            time.sleep(0.05)
+
+            self.mouse_click()
+            
+            if fg_thread != target_thread:
+                user32.AttachThreadInput(fg_thread, target_thread, False)
+
 
             # This is what actually "wakes" games
             # rect = wintypes.RECT()
@@ -160,16 +182,19 @@ class KeyboardInput:
             # x = (rect.left + rect.right) // 2
             # y = (rect.top + rect.bottom) // 2
 
-            self.mouse_click(self.hwnd)
+            
             # self.MoveMouse(rect.left, rect.top)
             # time.sleep(0.05)
             # self.LeftClick()
             # time.sleep(0.05)
             # self.LeftRelease()
             # time.sleep(0.05)
-
-            if fg_thread != target_thread:
-                user32.AttachThreadInput(fg_thread, target_thread, False)
+            # user32.GetWindowThreadProcessId(user32.GetForegroundWindow(),fg_thread)
+            # fg_pid = ctypes.c_int32()
+            # fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, ctypes.byref(fg_pid))
+            # target_thread = user32.GetWindowThreadProcessId(self.hwnd, None)
+            # logger.info(f"ff7thread={target_thread}")
+            # logger.info(f"fgthread={fg_thread}, fgpid={fg_pid.value}")
 
             return True
 
@@ -181,22 +206,24 @@ class KeyboardInput:
     # SendInput (scancode-based, game-safe)
     # -------------------------------------------------
     def PressKey(self, vk_code) -> bool:
+        
         try:
-            hexKeyCode = ctypes.windll.user32.MapVirtualKeyW(vk_code, 0)
-            if not self.focus_window():
-                logger.warning("Failed to focus window before sending key input")
-                return False
-            time.sleep(0.01)  # Short delay to ensure the window is focused
+            hexKeyCode = user32.MapVirtualKeyW(vk_code, 0)
+            flags = KEYEVENTF_SCANCODE
+            if hexKeyCode in self.EXTENDED_KEYS:
+                flags |= KEYEVENTF_EXTENDEDKEY
+
+            time.sleep(0.1)  # Short delay to ensure the window is focused
             extra = ctypes.c_ulong(0)
             ii_ = Input_I()
-            ii_.ki = KeyBdInput( 0, hexKeyCode, 0x0008, 0, ctypes.pointer(extra) )
+            ii_.ki = KeyBdInput( 0, hexKeyCode, flags, 0, ctypes.pointer(extra) )
             cmd = Input( ctypes.c_ulong(1), ii_ )
-            result = ctypes.windll.user32.SendInput(1, ctypes.pointer(cmd), ctypes.sizeof(cmd))
+            result = user32.SendInput(1, ctypes.pointer(cmd), ctypes.sizeof(cmd))
             logger.info(f"Sent key: {vk_code} (scancode: {hexKeyCode}), SendInput result: {result}")
             if result != 1:
                 logger.error(f"SendInput failed to send key: {hexKeyCode}, error code: {ctypes.GetLastError()}")
                 return False
-            time.sleep(0.01)  # Short delay to ensure the key press is registered
+            time.sleep(0.1)  # Short delay to ensure the key press is registered
             if not self.ReleaseKey(hexKeyCode):  # Automatically release the key after pressing
                 return False
             return True
@@ -206,11 +233,14 @@ class KeyboardInput:
 
     def ReleaseKey(self, hexKeyCode) -> bool:
         try:
+            flags = KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP
+            if hexKeyCode in self.EXTENDED_KEYS:
+                flags |= KEYEVENTF_EXTENDEDKEY
             extra = ctypes.c_ulong(0)
             ii_ = Input_I()
-            ii_.ki = KeyBdInput( 0, hexKeyCode, 0x0008 | 0x0002, 0, ctypes.pointer(extra) )
+            ii_.ki = KeyBdInput( 0, hexKeyCode, flags, 0, ctypes.pointer(extra) )
             cmd = Input( ctypes.c_ulong(1), ii_ )
-            result = ctypes.windll.user32.SendInput(1, ctypes.pointer(cmd), ctypes.sizeof(cmd))
+            result = user32.SendInput(1, ctypes.pointer(cmd), ctypes.sizeof(cmd))
             if result != 1:
                 logger.error(f"SendInput failed to release key: {hexKeyCode}, error code: {ctypes.GetLastError()}")
                 return False

@@ -1,5 +1,9 @@
 from dataclasses import dataclass
 
+CURRENT_SCREEN = 0xCBF9DC  #Screen/Map (1 - field. 2- battle 3-worldmap 4-battle, 5-menu d-menu)
+CURRENT_BG_FIELD = 0xCC1EF0
+ 
+
 @dataclass
 class BattleAddresses:
     BATTLE_MODE: int = 0x9AAD64
@@ -7,9 +11,9 @@ class BattleAddresses:
     BATTLE_ID: int = 0x9AAD3C
 
     ENTITY_BITFIELD: int = 0x9A8898
-    CURRENT_ENTITY: int = 0x9C3C94
+    # CURRENT_ENTITY: int = 0x9C3C94
 
-    CHAR_BASE: int = 0x9AB0DC
+    BATTLE_CHAR_BASE: int = 0x9AB0DC
     CHAR_STRIDE: int = 104
 
     CHAR_OFFSET_STATUS: int = 0x00
@@ -29,8 +33,8 @@ class BattleAddresses:
     PARTY_LIMIT_OFFSET: int = 0x08
     PARTY_MEMBER_TURN: int = 0x7C2AD0
 
-    BATTLE_DATA_BASE: int = 0x5A8748
-    BATTLE_DATA_SIZE: int = 376
+    # BATTLE_DATA_BASE: int = 0x5A8748
+    # BATTLE_DATA_SIZE: int = 376
 
 
 @dataclass
@@ -48,7 +52,7 @@ class BattleMenuAddresses:
 
 @dataclass
 class TargetAddresses:
-    TARGET_CURSOR: int = 0x9C39C4
+    TARGET_CURSOR: int = 0xDC3C94
 
 class CharacterID:
     CLOUD = 0x00

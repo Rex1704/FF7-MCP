@@ -177,7 +177,7 @@ class BattleStateReader:
         """
         from core.address import battle
 
-        base = battle.CHAR_BASE + (entity_index * battle.CHAR_STRIDE)
+        base = battle.BATTLE_CHAR_BASE + (entity_index * battle.CHAR_STRIDE)
         atb_addr = battle.ATB_BASE + (entity_index * battle.ATB_STRIDE) + battle.ATB_OFFSET_VALUE
 
         return {
@@ -190,6 +190,23 @@ class BattleStateReader:
             "status": self.memory.read_u32(base + battle.CHAR_OFFSET_STATUS),
         }
     
+    def get_entity_counts(self) -> Dict[str, int]:
+        """Get count of alive party members and enemies"""
+        from core.address import battle
+
+        bitfield = self.memory.read_u16(battle.ENTITY_BITFIELD)
+
+        party = []
+        for i in range(3):
+            if bitfield & (1 << i):
+                party.append(i)
+
+        enemies = []
+        for i in range(4, 10):
+            if bitfield & (1 << i):
+                enemies.append(i)
+
+        return {"party": len(party), "enemies": len(enemies)}
 
     # ====Helper methods====
     @staticmethod
