@@ -7,6 +7,7 @@ from core import  ProcessManager
 from tools import BattleStateReader, BattleAction
 from mcp_instance import mcp
 from input import ControlScheme, KeyboardInput
+from core.address import SPELL_DICT
 
 
 setup_logging()
@@ -24,8 +25,11 @@ if not window_handle:
     logger.error("Could not find FF7 window handle")
     raise RuntimeError("FF7 window handle not found")
 
+battle_reader.fetch_spell_data()
 input_handler = KeyboardInput(window_handle, pm=pm)
 battle_action = BattleAction(mem, input_handler, control, battle_reader, mcp)
+
+# print(SPELL_DICT)
     
 def main():
     """Main entry point"""
@@ -41,4 +45,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # main()
+    pass

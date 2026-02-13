@@ -1,8 +1,12 @@
 from dataclasses import dataclass
+from utils import FF7TextDecoder
 
 CURRENT_SCREEN = 0xCBF9DC  #Screen/Map (1 - field. 2- battle 3-worldmap 4-battle, 5-menu d-menu)
 CURRENT_BG_FIELD = 0xCC1EF0
- 
+
+SPELL_NAME_DATA_BASE: int = 0x9A560D
+SPELL_DICT: dict[int,str] = {} 
+
 
 @dataclass
 class BattleAddresses:
@@ -44,10 +48,25 @@ class BattleMenuAddresses:
 
     MAIN_CURSOR_BASE: int = 0xDC20A4
     ITEM_CURSOR_BASE: int = 0xDC20DC
-    MAGIC_CURSOR_BASE: int = 0xDC2114
+    # Magic menu cursor structure base addresses
+    # These are the bases read in assembly code
+    MAGIC_MENU_CURSOR_BASE: int = 0x9C2110  #  Column position array
+
+    MAGIC_CURSOR_COLUMN_OFFSET: int = 0x00    # Column (0-2)
+    MAGIC_CURSOR_VISIBLE_ROW_OFFSET: int = 0x04  # Visible row (0-2)
+    MAGIC_CURSOR_ROW_OFFSET_OFFSET: int = 0x14   # Scroll offset
+    
     PARTY_CURSOR_STRIDE: int = 0x700
 
     SELECTION_DESCRIPTION_TEXT_BASE: int = 0x9A7FF0
+
+    MAGIC_MENU_ENTRIES_BASE: int = 0xDBA5A0
+
+    SPELL_SLOT_SIZE: int = 0x08
+    PARTY_MAGIC_MENU_STRIDE: int = 0x440
+
+
+
 
 
 @dataclass

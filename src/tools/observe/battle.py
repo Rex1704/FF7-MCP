@@ -1,9 +1,116 @@
 import logging
 from enum import IntEnum
 from typing import Dict, Any, Optional, List
-# from tools import mcp
+from dataclasses import dataclass
+from utils import FF7TextDecoder
+from core.address import menu, SPELL_DICT, SPELL_NAME_DATA_BASE
 
 logger = logging.getLogger(__name__)
+
+@dataclass
+class SpellSlot:
+    """Represents one spell slot in the magic menu."""
+    index: int              # Linear index (0-53)
+    absolute_row: int       # Row in full list (0-17)
+    column: int             # Column (0-2)
+    spell_id: int           # Spell ID
+    spell_name: str         # Spell name
+    mp_cost: int            # MP cost
+    is_empty: bool          # True if spell_id == 0xFF
+    raw_data: bytes         # Full 8-byte slot data
+
+class CharacterMagicInventory:
+    """
+    Manages one character's available spells.
+    
+    Reads the 54-slot spell array and provides:
+    - List of available spells
+    - Spell lookup by name
+    - Grid position for each spell
+    """
+    
+    def __init__(self, memory_reader):
+        self.memory = memory_reader
+        self.spell_slots: List[SpellSlot] = []
+        self.spell_name_to_slot: Dict[str, SpellSlot] = {}
+        self.spell_array_ptr: Optional[int] = None
+    
+    def refresh(self, spell_array_ptr: int):
+        """
+        Read and parse character's spell array.
+        
+        Args:
+            spell_array_ptr: Pointer to 54-slot spell array
+        """
+        self.spell_array_ptr = spell_array_ptr
+        self.spell_slots.clear()
+        self.spell_name_to_slot.clear()
+        
+        # Read all 54 spell slots (18 rows × 3 columns)
+        for i in range(54):
+            slot_address = spell_array_ptr + (i * 8)
+            raw_data = self.memory.read_bytes(slot_address, 8)
+            
+            spell_id = raw_data[0]
+            mp_cost = raw_data[1]
+            is_empty = (spell_id == 0xFF)
+            
+            # Calculate grid position
+            absolute_row = i // 3
+            column = i % 3
+            
+            spell_name = SPELL_DICT.get(spell_id, f"Unknown_0x{spell_id:02X}")
+            
+            slot = SpellSlot(
+                index=i,
+                absolute_row=absolute_row,
+                column=column,
+                spell_id=spell_id,
+                spell_name=spell_name,
+                mp_cost=mp_cost,
+                is_empty=is_empty,
+                raw_data=raw_data
+            )
+            
+            self.spell_slots.append(slot)
+            
+            if not is_empty:
+                self.spell_name_to_slot[spell_name] = slot
+    
+    def get_available_spells(self) -> List[str]:
+        """Get list of spell names this character can cast."""
+        return list(self.spell_name_to_slot.keys())
+    
+    def get_spell_slot(self, spell_name: str) -> Optional[SpellSlot]:
+        """Find a spell slot by name."""
+        return self.spell_name_to_slot.get(spell_name)
+    
+    def has_spell(self, spell_name: str) -> bool:
+        """Check if character has a specific spell."""
+        return spell_name in self.spell_name_to_slot
+    
+    def can_afford_spell(self, spell_name: str, current_mp: int) -> bool:
+        """Check if character has enough MP to cast spell."""
+        slot = self.get_spell_slot(spell_name)
+        if not slot:
+            return False
+        return current_mp >= slot.mp_cost
+    
+    def get_spell_info(self, spell_name: str) -> Optional[Dict]:
+        """Get complete information about a spell."""
+        slot = self.get_spell_slot(spell_name)
+        if not slot:
+            return None
+        
+        return {
+            "name": slot.spell_name,
+            "id": slot.spell_id,
+            "mp_cost": slot.mp_cost,
+            "index": slot.index,
+            "row": slot.absolute_row,
+            "column": slot.column,
+        }            
+        
 
 class BattleMode(IntEnum):
     """Battle mode values"""
@@ -61,8 +168,7 @@ class BattleStateReader:
         Returns:
             Decoded menu selection text
         """
-        from utils import FF7TextDecoder
-        from core.address import menu
+        
 
         decoder = FF7TextDecoder()
 
@@ -76,6 +182,21 @@ class BattleStateReader:
 
         return decoder.decode_safe(bytes_data)
 
+    def fetch_spell_data(self):
+        decoder = FF7TextDecoder()
+        name_addr = SPELL_NAME_DATA_BASE
+        i = 0
+        bytes_data = []
+        while i < 54:
+            bytes_data.append(self.memory.read_u8(name_addr))
+            name_addr += 1
+            if bytes_data[-1] == 0xFF:
+                if len(bytes_data) == 1:
+                    break
+                SPELL_DICT[i] = decoder.decode_safe(bytes_data)
+                i += 1
+                bytes_data.clear()
+            
 
     def is_battle_active(self) -> bool:
         """Check if battle is active (not ended)"""
