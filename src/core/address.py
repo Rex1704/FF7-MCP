@@ -5,7 +5,6 @@ CURRENT_SCREEN = 0xCBF9DC  #Screen/Map (1 - field. 2- battle 3-worldmap 4-battle
 CURRENT_BG_FIELD = 0xCC1EF0
 
 SPELL_NAME_DATA_BASE: int = 0x9A560D
-SPELL_DICT: dict[int,str] = {} 
 
 
 @dataclass

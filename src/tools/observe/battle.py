@@ -3,53 +3,76 @@ from enum import IntEnum
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
 from utils import FF7TextDecoder
-from core.address import menu, SPELL_DICT, SPELL_NAME_DATA_BASE
+from core.address import menu, SPELL_NAME_DATA_BASE
 
 logger = logging.getLogger(__name__)
 
 @dataclass
 class SpellSlot:
-    """Represents one spell slot in the magic menu."""
+    """Represents one spell slot in a character's magic menu."""
     index: int              # Linear index (0-53)
     absolute_row: int       # Row in full list (0-17)
     column: int             # Column (0-2)
-    spell_id: int           # Spell ID
-    spell_name: str         # Spell name
-    mp_cost: int            # MP cost
+    spell_id: int           # Spell ID from game
+    spell_name: str         # Spell name (decoded)
+    mp_cost: int            # MP cost to cast
     is_empty: bool          # True if spell_id == 0xFF
-    raw_data: bytes         # Full 8-byte slot data
+
 
 class CharacterMagicInventory:
     """
-    Manages one character's available spells.
-    
-    Reads the 54-slot spell array and provides:
-    - List of available spells
-    - Spell lookup by name
-    - Grid position for each spell
+    Reads and parses a character's magic spell inventory.
+    OBSERVER ONLY - does not modify game state.
     """
     
-    def __init__(self, memory_reader):
-        self.memory = memory_reader
-        self.spell_slots: List[SpellSlot] = []
-        self.spell_name_to_slot: Dict[str, SpellSlot] = {}
-        self.spell_array_ptr: Optional[int] = None
+    SPELL_SLOT_SIZE = 8
+    MAX_SPELL_SLOTS = 54  # 18 rows × 3 columns
     
-    def refresh(self, spell_array_ptr: int):
+    def __init__(self, memory):
+        self.memory = memory
+        self.spell_dict: Dict[int, str] = {}  # Populated by fetch_spell_names()
+    
+    def fetch_spell_names(self):
         """
-        Read and parse character's spell array.
+        Load spell names from game memory.
+        Call once at initialization.
+        """
+        
+        decoder = FF7TextDecoder()
+        name_addr = SPELL_NAME_DATA_BASE
+        spell_index = 0
+        bytes_data = []
+        
+        while spell_index < self.MAX_SPELL_SLOTS:
+            byte = self.memory.read_u8(name_addr)
+            bytes_data.append(byte)
+            name_addr += 1
+            
+            if byte == 0xFF:
+                if len(bytes_data) == 1:
+                    break
+                    
+                spell_name = decoder.decode_safe(bytes_data)
+                self.spell_dict[spell_index] = spell_name
+                spell_index += 1
+                bytes_data.clear()
+    
+    def read_character_spells(self, spell_array_ptr: int) -> List[SpellSlot]:
+        """
+        Read all spell slots for a character.
         
         Args:
-            spell_array_ptr: Pointer to 54-slot spell array
-        """
-        self.spell_array_ptr = spell_array_ptr
-        self.spell_slots.clear()
-        self.spell_name_to_slot.clear()
+            spell_array_ptr: Pointer to character's spell array
+                            (54 slots × 8 bytes each)
         
-        # Read all 54 spell slots (18 rows × 3 columns)
-        for i in range(54):
-            slot_address = spell_array_ptr + (i * 8)
-            raw_data = self.memory.read_bytes(slot_address, 8)
+        Returns:
+            List of SpellSlot objects (includes empty slots)
+        """
+        spell_slots = []
+        
+        for i in range(self.MAX_SPELL_SLOTS):
+            slot_address = spell_array_ptr + (i * self.SPELL_SLOT_SIZE)
+            raw_data = self.memory.read_bytes(slot_address, self.SPELL_SLOT_SIZE)
             
             spell_id = raw_data[0]
             mp_cost = raw_data[1]
@@ -59,7 +82,8 @@ class CharacterMagicInventory:
             absolute_row = i // 3
             column = i % 3
             
-            spell_name = SPELL_DICT.get(spell_id, f"Unknown_0x{spell_id:02X}")
+            # Get spell name
+            spell_name = self.spell_dict.get(spell_id, f"Unknown_0x{spell_id:02X}")
             
             slot = SpellSlot(
                 index=i,
@@ -68,48 +92,39 @@ class CharacterMagicInventory:
                 spell_id=spell_id,
                 spell_name=spell_name,
                 mp_cost=mp_cost,
-                is_empty=is_empty,
-                raw_data=raw_data
+                is_empty=is_empty
             )
             
-            self.spell_slots.append(slot)
-            
-            if not is_empty:
-                self.spell_name_to_slot[spell_name] = slot
-    
-    def get_available_spells(self) -> List[str]:
-        """Get list of spell names this character can cast."""
-        return list(self.spell_name_to_slot.keys())
-    
-    def get_spell_slot(self, spell_name: str) -> Optional[SpellSlot]:
-        """Find a spell slot by name."""
-        return self.spell_name_to_slot.get(spell_name)
-    
-    def has_spell(self, spell_name: str) -> bool:
-        """Check if character has a specific spell."""
-        return spell_name in self.spell_name_to_slot
-    
-    def can_afford_spell(self, spell_name: str, current_mp: int) -> bool:
-        """Check if character has enough MP to cast spell."""
-        slot = self.get_spell_slot(spell_name)
-        if not slot:
-            return False
-        return current_mp >= slot.mp_cost
-    
-    def get_spell_info(self, spell_name: str) -> Optional[Dict]:
-        """Get complete information about a spell."""
-        slot = self.get_spell_slot(spell_name)
-        if not slot:
-            return None
+            spell_slots.append(slot)
         
-        return {
-            "name": slot.spell_name,
-            "id": slot.spell_id,
-            "mp_cost": slot.mp_cost,
-            "index": slot.index,
-            "row": slot.absolute_row,
-            "column": slot.column,
-        }            
+        return spell_slots
+    
+    def get_available_spells(self, spell_array_ptr: int) -> List[Dict[str, Any]]:
+        """
+        Get only available (non-empty) spells for a character.
+        
+        Args:
+            spell_array_ptr: Pointer to character's spell array
+        
+        Returns:
+            List of dicts with spell info (only non-empty slots)
+        """
+        all_slots = self.read_character_spells(spell_array_ptr)
+        
+        available = []
+        for slot in all_slots:
+            if not slot.is_empty:
+                available.append({
+                    "name": slot.spell_name,
+                    "spell_id": slot.spell_id,
+                    "mp_cost": slot.mp_cost,
+                    "index": slot.index,
+                    "row": slot.absolute_row,
+                    "column": slot.column,
+                })
+        
+        return available
+     
         
 
 class BattleMode(IntEnum):
@@ -141,6 +156,14 @@ class BattleStateReader:
     
     def __init__(self, memory, mcp_instance):
         self.memory = memory
+        self.magic_inventory = CharacterMagicInventory(self.memory)
+        
+        # Load spell names once at initialization
+        self.magic_inventory.fetch_spell_names()
+        
+        # Cached spell array pointers (updated when needed)
+        # self._spell_array_ptrs: Dict[int, int] = {}
+
         mcp_instance.tool(self.is_battle_active)
         mcp_instance.tool(self.is_battle_menu_open)
         mcp_instance.tool(self.get_battle_summary)
@@ -148,6 +171,30 @@ class BattleStateReader:
         mcp_instance.tool(self.get_active_character)
         mcp_instance.tool(self.get_alive_entities)
         mcp_instance.tool(self.get_character_stats)
+        mcp_instance.tool(self.get_character_magic_spells)
+        mcp_instance.tool(self.get_all_party_magic) 
+
+    # def update_spell_array_pointer(self, character_index: int, spell_array_ptr: int):
+    #     """
+    #     Update the spell array pointer for a character.
+        
+    #     Call this when you find the pointer (e.g., from breakpoint).
+        
+    #     Args:
+    #         character_index: Party member slot (0-2)
+    #         spell_array_ptr: Pointer to their spell array
+    #     """
+    #     self._spell_array_ptrs[character_index] = spell_array_ptr
+
+    # def get_spell_array_pointer(self, character_index: int) -> Optional[int]:
+    #     """
+    #     Get cached spell array pointer for a character.
+        
+    #     Returns:
+    #         Pointer if cached, None otherwise
+    #     """
+    #     return self._spell_array_ptrs.get(character_index)
+
 
     def get_battle_mode(self) -> int:
         from core.address import battle
@@ -181,30 +228,17 @@ class BattleStateReader:
                 break
 
         return decoder.decode_safe(bytes_data)
-
-    def fetch_spell_data(self):
-        decoder = FF7TextDecoder()
-        name_addr = SPELL_NAME_DATA_BASE
-        i = 0
-        bytes_data = []
-        while i < 54:
-            bytes_data.append(self.memory.read_u8(name_addr))
-            name_addr += 1
-            if bytes_data[-1] == 0xFF:
-                if len(bytes_data) == 1:
-                    break
-                SPELL_DICT[i] = decoder.decode_safe(bytes_data)
-                i += 1
-                bytes_data.clear()
-            
+    
 
     def is_battle_active(self) -> bool:
         """Check if battle is active (not ended)"""
         mode = self.get_battle_mode()
+        logger.info(f"mode {mode}")
         return mode not in [
             BattleMode.BATTLE_END_START,
             BattleMode.BATTLE_END_PROCESS,
-            BattleMode.CLEANUP
+            BattleMode.CLEANUP,
+            0xFF
         ]
     
     def is_battle_menu_open(self) -> bool:
@@ -225,23 +259,35 @@ class BattleStateReader:
     
     def get_party_composition(self) -> List[Dict[str, Any]]:
         """
-        Get party member composition
-
+        Get party member composition with magic inventory.
+        
         Returns:
-            List of party members with character info
+            List of party members with character info and available spells
         """
         from core.address import battle, CharacterID
-
+        
         party = []
         for slot in range(3):
             char_id = self.memory.read_u8(battle.PARTY_MEMBER_IDS + slot)
-            party.append({
+            
+            member_info = {
                 "slot": slot,
                 "character_id": char_id,
                 "character_name": CharacterID.NAMES.get(char_id, "Unknown"),
-                "entity_index": slot
-            })
-
+                "entity_index": slot,
+            }
+            
+            # Add magic spells if we have the pointer
+            spell_array_ptr = menu.MAGIC_MENU_ENTRIES_BASE + (slot * menu.PARTY_MAGIC_MENU_STRIDE)
+            if spell_array_ptr and member_info["character_id"] != 0xFF:
+                member_info["magic_spells"] = self.magic_inventory.get_available_spells(
+                    spell_array_ptr
+                )
+            else:
+                member_info["magic_spells"] = None  # Not yet discovered
+            
+            party.append(member_info)
+        
         return party
 
 
@@ -328,6 +374,43 @@ class BattleStateReader:
                 enemies.append(i)
 
         return {"party": len(party), "enemies": len(enemies)}
+    
+    def get_character_magic_spells(self, character_index: int) -> Optional[List[Dict[str, Any]]]:
+        """
+        Get magic spells available to a specific character.
+        
+        Args:
+            character_index: Party member slot (0-2)
+        
+        Returns:
+            List of available spells, or None if spell array pointer not found
+        """
+        from core.address import battle
+        char_id = self.memory.read_u8(battle.PARTY_MEMBER_IDS + character_index)
+        spell_array_ptr = menu.MAGIC_MENU_ENTRIES_BASE + (menu.PARTY_MAGIC_MENU_STRIDE * character_index) 
+        if not spell_array_ptr or char_id == 0xFF:
+            return None
+        
+        return self.magic_inventory.get_available_spells(spell_array_ptr)
+    
+    def get_all_party_magic(self) -> Dict[int, Optional[List[Dict[str, Any]]]]:
+        """
+        Get magic spells for all party members.
+        
+        Returns:
+            Dict mapping character_index -> spell list (or None if not found)
+            Example: {0: [...spells...], 1: [...spells...], 2: None}
+        """
+        from core.address import battle
+        party_magic = {}
+        
+        for slot in range(3):
+            char_id = self.memory.read_u8(battle.PARTY_MEMBER_IDS + slot)
+            if char_id == 0xFF:
+                continue
+            party_magic[slot] = self.get_character_magic_spells(slot)
+        
+        return party_magic
 
     # ====Helper methods====
     @staticmethod
