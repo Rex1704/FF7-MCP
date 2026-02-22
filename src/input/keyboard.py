@@ -111,95 +111,107 @@ class KeyboardInput:
     def mouse_click(self) -> bool:
         try:
             left, top, right, bottom = win32gui.GetWindowRect(self.hwnd)
+            logger.info(f"Window rect: {left}, {top}, {right}, {bottom}")
 
-            x = (right - left) // 2
-            y = (bottom - top) // 2
+            if left == right == top == bottom == 0:
+                logger.error("Zero rect — bad hwnd or minimized window")
+                return False
 
-            win32api.mouse_event(
-                win32con.MOUSEEVENTF_LEFTDOWN,
-                x,
-                y,
-                0,
-                0
-            )
-            win32api.mouse_event(
-                win32con.MOUSEEVENTF_LEFTUP,
-                x,
-                y,
-                0,
-                0
-            )
+            # Absolute screen coordinates
+            x = left + (right - left) // 2
+            y = top + (bottom - top) // 2
+
+            # Move cursor there first, then click
+            win32api.SetCursorPos((x, y))
+            time.sleep(0.05)
+
+            # Use SendInput for more reliable delivery
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, x, y, 0, 0)
+            time.sleep(0.05)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, x, y, 0, 0)
 
             return True
-
         except Exception as e:
-            logger.exception(f"Mouse click failed error: {e}")
+            logger.exception(f"Mouse click failed: {e}")
             return False
 
+    def is_truly_focused(self) -> bool:
+        # 1. Check Foreground
+        fg_hwnd = user32.GetForegroundWindow()
+        if fg_hwnd != self.hwnd:
+            return False
+
+        # 2. Check if Minimized
+        # IsIconic returns True if the window is minimized to the taskbar
+        if user32.IsIconic(self.hwnd):
+            logger.info("FF7 is foreground but minimized. Restoring...")
+            user32.ShowWindow(self.hwnd, 9) # Restore it
+            return False 
+
+        # 3. Check Thread Input Status
+        # If SetActiveWindow(0) happens, it means we aren't 'active' even if 'foreground'
+        curr_active = user32.GetFocus()
+        if curr_active != self.hwnd:
+            logger.info(f"FF7 is foreground but not Active thread. Re-focusing...{curr_active}")
+            return False
+
+        return True
 
     # -------------------------------------------------
     # Focus Window
     # -------------------------------------------------
     def focus_window(self) -> bool:
         if not self.hwnd or not user32.IsWindow(self.hwnd):
+            logger.error("Invalid hwnd")
             return False
 
         try:
+            # Walk to top-level window in case we have a child hwnd
+            top = user32.GetAncestor(self.hwnd, 2)
+            if top and top != self.hwnd:
+                logger.info(f"Switching from hwnd={self.hwnd} to top-level={top}")
+                self.hwnd = top
+
+            # if self.is_truly_focused():
+            #     logger.info("Already focused")
+            #     self.mouse_click()
+            #     return True
+
+            # Restore if minimized
+            if user32.IsIconic(self.hwnd):
+                user32.ShowWindow(self.hwnd, 9)  # SW_RESTORE
+                time.sleep(0.1)
+
+            ff7_pid = ctypes.c_int32()
             fg_hwnd = user32.GetForegroundWindow()
-            if fg_hwnd == self.hwnd:
-                logger.info("ff7 already in focus")
-                return True
-            fg_pid = ctypes.c_int32()
-            fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, ctypes.byref(fg_pid))
-            target_thread = user32.GetWindowThreadProcessId(self.hwnd, None)
-            logger.info(f"ff7thread={target_thread}")
-            logger.info(f"fgthread={fg_thread}, fgpid={fg_pid.value}")
+            # my_thread = user32.GetCurrentThreadId()
+            fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, None)
+            target_thread = user32.GetWindowThreadProcessId(self.hwnd, ctypes.byref(ff7_pid))
 
-            # Attach input queues (CRITICAL)
-            if fg_thread != target_thread:
-                user32.AttachThreadInput(fg_thread, target_thread, True)
+            # Attach all three threads to the same input queue
+            # user32.AttachThreadInput(my_thread, fg_thread, True)
+            user32.AttachThreadInput(target_thread, fg_thread, True)
 
-            
+            user32.AllowSetForegroundWindow(ff7_pid.value)  # or ASFW_ANY = -1
             user32.SetForegroundWindow(self.hwnd)
             user32.BringWindowToTop(self.hwnd)
-            time.sleep(0.05)
-            user32.ShowWindow(self.hwnd, 5)
+            user32.SetFocus(self.hwnd)
             user32.SetActiveWindow(self.hwnd)
+
+            time.sleep(0.1)
+
+            # user32.AttachThreadInput(my_thread, fg_thread, False)
+            user32.AttachThreadInput(target_thread, fg_thread, False)
+
             time.sleep(0.05)
-
             self.mouse_click()
-            
-            if fg_thread != target_thread:
-                user32.AttachThreadInput(fg_thread, target_thread, False)
 
-
-            # This is what actually "wakes" games
-            # rect = wintypes.RECT()
-            # if not user32.GetWindowRect(self.hwnd, ctypes.byref(rect)):
-            #     logger.error("GetWindowRect failed")
-            #     return False
-            
-            # x = (rect.left + rect.right) // 2
-            # y = (rect.top + rect.bottom) // 2
-
-            
-            # self.MoveMouse(rect.left, rect.top)
-            # time.sleep(0.05)
-            # self.LeftClick()
-            # time.sleep(0.05)
-            # self.LeftRelease()
-            # time.sleep(0.05)
-            # user32.GetWindowThreadProcessId(user32.GetForegroundWindow(),fg_thread)
-            # fg_pid = ctypes.c_int32()
-            # fg_thread = user32.GetWindowThreadProcessId(fg_hwnd, ctypes.byref(fg_pid))
-            # target_thread = user32.GetWindowThreadProcessId(self.hwnd, None)
-            # logger.info(f"ff7thread={target_thread}")
-            # logger.info(f"fgthread={fg_thread}, fgpid={fg_pid.value}")
-
+            # focused = self.is_truly_focused()
+            # logger.info(f"Focus result: {focused}")
             return True
 
-        except Exception:
-            logger.exception("Failed to focus window")
+        except Exception as e:
+            logger.error(f"focus_window failed: {e}")
             return False
 
     # -------------------------------------------------

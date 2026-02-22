@@ -274,7 +274,16 @@ class BattleAction:
                 self.input.PressKey(self.control_scheme.scheme.OK)
                 time.sleep(0.1)
             else:
-                return {"success": False, "reason": "Main menu is not open, cannot select attack"}
+                try:
+                    tries = 0
+                    while menu_name != "MAIN_MENU" or tries < 5:
+                        self.input.PressKey(self.control_scheme.scheme.CANCEL)
+                        time.sleep(0.1)
+                        menu_name = self.battle_reader._get_menu_name(self.battle_reader.get_battle_menu_state())
+                        logger.info(f"Current menu state while trying to return to main menu: {menu_name}")
+                        tries += 1
+                except Exception as e:
+                    return {"success": False, "reason": "Main menu is not open, cannot select attack"}
             
             # Wait for target menu
             logger.info("Waiting for target selection menu...")
@@ -352,7 +361,16 @@ class BattleAction:
                 self.input.PressKey(self.control_scheme.scheme.OK)
                 time.sleep(0.1)
             else:
-                return {"success": False, "reason": "Main menu is not open, cannot select magic"}
+                try:
+                    tries = 0
+                    while menu_name != "MAIN_MENU" or tries < 5:
+                        self.input.PressKey(self.control_scheme.scheme.CANCEL)
+                        time.sleep(0.1)
+                        menu_name = self.battle_reader._get_menu_name(self.battle_reader.get_battle_menu_state())
+                        logger.info(f"Current menu state while trying to return to main menu: {menu_name}")
+                        tries += 1
+                except Exception as e:
+                    return {"success": False, "reason": "Main menu is not open, cannot select magic"}
             
             # Step 2: Wait for magic menu to open
             logger.info("Waiting for magic menu...")
@@ -377,7 +395,7 @@ class BattleAction:
                 # Find the spell
                 spell_info = None
                 for spell in spells:
-                    if spell["name"] == spell_name:
+                    if spell["name"].lower() == spell_name.lower():
                         spell_info = spell
                         break
                 
@@ -467,7 +485,16 @@ class BattleAction:
                 self.input.PressKey(self.control_scheme.scheme.RIGHT)
                 time.sleep(0.1)
             else:
-                return {"success": False, "reason": "Main menu is not open, cannot select defend"}
+                try:
+                    tries = 0
+                    while menu_name != "MAIN_MENU" or tries < 5:
+                        self.input.PressKey(self.control_scheme.scheme.CANCEL)
+                        time.sleep(0.1)
+                        menu_name = self.battle_reader._get_menu_name(self.battle_reader.get_battle_menu_state())
+                        logger.info(f"Current menu state while trying to return to main menu: {menu_name}")
+                        tries += 1
+                except Exception as e:
+                    return {"success": False, "reason": "Main menu is not open, cannot select defend"}
             
             menu_name = self.battle_reader._get_menu_name(self.battle_reader.get_battle_menu_state())
             logger.info(f"Current menu state: {menu_name}")
@@ -508,7 +535,16 @@ class BattleAction:
                 self.input.PressKey(self.control_scheme.scheme.LEFT)
                 time.sleep(0.1)
             else:
-                return {"success": False, "reason": "Main menu is not open, cannot select change"}
+                try:
+                    tries = 0
+                    while menu_name != "MAIN_MENU" or tries < 5:
+                        self.input.PressKey(self.control_scheme.scheme.CANCEL)
+                        time.sleep(0.1)
+                        menu_name = self.battle_reader._get_menu_name(self.battle_reader.get_battle_menu_state())
+                        logger.info(f"Current menu state while trying to return to main menu: {menu_name}")
+                        tries += 1
+                except Exception as e:
+                    return {"success": False, "reason": "Main menu is not open, cannot select change"}
             
             menu_name = self.battle_reader._get_menu_name(self.battle_reader.get_battle_menu_state())
             logger.info(f"Current menu state: {menu_name}")

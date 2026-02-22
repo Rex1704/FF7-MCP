@@ -21,6 +21,7 @@ class ProcessManager:
         self.process_name = process_name
         self.process_id: Optional[int] = None
         self.process_handle: Optional[int] = None
+        self.window_handle: Optional[int] = None
         self.base_address: Optional[int] = None
 
         self._kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -107,23 +108,26 @@ class ProcessManager:
         return None
     
     def attach(self, timeout: float = 10.0) -> MemoryInterface:
-
         logger.info(f"Attempting to attach to FF7...")
 
         pid = self.find_process(timeout)
         if pid is None:
             raise RuntimeError(f"Could not find process {self.process_name}")
-        
 
         handle = self.open_process(pid)
         if handle is None:
             raise RuntimeError(f"Could not open process {pid}")
-        
+
         base_addr = self.get_module_base_address(self.process_name)
         if base_addr is None:
             raise RuntimeError(f"Could not find base address of {self.process_name}")
-        
+
         self.base_address = base_addr
+
+        # Find and store window handle once at attach time
+        self.window_handle = self.get_window_handle()
+        if self.window_handle is None:
+            raise RuntimeError("Could not find FF7 window handle")
 
         memory = MemoryInterface(handle, base_addr)
 
@@ -131,6 +135,7 @@ class ProcessManager:
         logger.info(f"  PID: {pid}")
         logger.info(f"  Handle: {handle}")
         logger.info(f"  Base: 0x{base_addr:08X}")
+        logger.info(f"  Window: {self.window_handle}")
 
         return memory
     
@@ -151,31 +156,55 @@ class ProcessManager:
             return False
     
     def get_window_handle(self) -> Optional[int]:
-        """Find FF7 window handle by process ID"""
+        """Find FF7 window handle by process ID, skipping system/IME windows"""
         if not self.process_id:
             logger.error("No process ID available")
             return None
-        
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
-        hwnd = None
-        
-        def enum_callback(handle, lparam):
-            nonlocal hwnd
-            pid = ctypes.c_ulong()
-            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
-            if pid.value == self.process_id:
-                hwnd = handle
-                return False  # Stop enumeration
+
+        import win32gui
+        import win32process
+
+        SYSTEM_TITLES = {"Default IME", "MSCTFIME UI", ""}
+        WS_CAPTION = 0x00C00000
+        candidates = []
+
+        def enum_callback(hwnd, _):
+            if not win32gui.IsWindowVisible(hwnd):
+                return True
+
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if pid != self.process_id:
+                return True
+
+            title = win32gui.GetWindowText(hwnd)
+            if title in SYSTEM_TITLES:
+                return True
+
+            rect = win32gui.GetWindowRect(hwnd)
+            width = rect[2] - rect[0]
+            height = rect[3] - rect[1]
+            if width <= 0 or height <= 0:
+                return True
+
+            style = win32gui.GetWindowLong(hwnd, -16)  # GWL_STYLE
+            candidates.append((hwnd, title, rect, style))
             return True
-        
-        WNDENUMPROC = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-        user32.EnumWindows(WNDENUMPROC(enum_callback), 0)
-        
-        if hwnd:
-            logger.info(f"Found FF7 window handle: {hwnd}")
-        else:
-            logger.error(f"Could not find window handle for PID {self.process_id}")
-        
+
+        win32gui.EnumWindows(enum_callback, None)
+
+        if not candidates:
+            logger.error(f"Could not find valid window handle for PID {self.process_id}")
+            return None
+
+        # Prefer window with WS_CAPTION (real main window with title bar)
+        for hwnd, title, rect, style in candidates:
+            if style & WS_CAPTION:
+                logger.info(f"Found FF7 window: hwnd={hwnd}, title='{title}', rect={rect}")
+                return hwnd
+
+        # Fallback to first valid candidate
+        hwnd, title, rect, _ = candidates[0]
+        logger.info(f"Found FF7 window (fallback): hwnd={hwnd}, title='{title}', rect={rect}")
         return hwnd
         
     def __del__(self):

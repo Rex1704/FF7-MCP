@@ -1,13 +1,13 @@
 [project]
 name = "ff7-mcp"
 version = "0.1.0"
-description = "Add your description here"
+description = "MCP server for Final Fantasy 7 battle interaction and observation"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastmcp>=2.14.5",
     "psutil>=7.2.2",
-    "pydirectinput>=1.0.4",
+    "pywin32>=306",
 ]
 [project.scripts]
-ff7-mcp = "src.__main__:main"
+ff7-mcp = "src.server:main"

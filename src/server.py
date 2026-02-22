@@ -4,6 +4,8 @@ from utils.logging_config import setup_logging
 from mcp_instance import mcp
 from input import ControlScheme
 
+setup_logging(log_file="D:\\ff7_mcp\\logs")
+logger = logging.getLogger(__name__)
 # Global state to keep track of the game connection
 game_state: dict[str, Any] = {
     "pm": None,
@@ -18,7 +20,7 @@ def connect_to_ff7() -> str:
     Connects to the Final Fantasy 7 process (ff7_en.exe) and registers game tools.
     Run this first if game tools are not showing or if the game was restarted.
     """
-    logger = logging.getLogger(__name__)
+    
     control = ControlScheme()
 
     try:
@@ -38,7 +40,7 @@ def connect_to_ff7() -> str:
         # to register themselves to the global mcp instance.
         game_state["battle_reader"] = BattleStateReader(mem, mcp)
         
-        window_handle = pm.get_window_handle()
+        window_handle = pm.window_handle
         input_handler = KeyboardInput(window_handle, pm=pm) if window_handle else None
         
         game_state["battle_action"] = BattleAction(
@@ -61,9 +63,6 @@ def get_connection_status() -> str:
     return "Disconnected. Please run 'connect_to_ff7' tool."
 
 def main():
-    setup_logging()
-    logger = logging.getLogger(__name__)
-    
     logger.info("=" * 60)
     logger.info("FF7 MCP Server Starting (Awaiting Claude Connection)")
     logger.info("=" * 60)
@@ -73,4 +72,5 @@ def main():
     mcp.run()
 
 if __name__ == "__main__":
+    
     main()

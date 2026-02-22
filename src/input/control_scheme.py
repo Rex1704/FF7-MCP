@@ -8,7 +8,7 @@ class KeyboardScheme(IntEnum):
     OK = 0x58           # X key
     CANCEL = 0x43       # C key
     MENU = 0x56         # V key
-    UP = 0x026          # Up Arrow
+    UP = 0x26           # Up Arrow
     DOWN = 0x28         # Down Arrow
     LEFT = 0x25         # Left Arrow
     RIGHT = 0x27        # Right Arrow
